@@ -17,6 +17,10 @@
 secrets.json
 appsettings.Development.json
 
+# Company Manager bootstrap credentials (generated at runtime, never commit)
+**/MechanicShop/bootstrap/
+**/company-manager-*.json
+
 # User-specific files
 *.rsuser
 *.suo

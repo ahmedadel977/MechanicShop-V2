@@ -143,7 +143,11 @@ dotnet test MechanicShop.slnx --results-directory TestResults -- --report-trx
 
 ## Continuous integration
 
-The [GitHub Actions workflow](.github/workflows/security.yml) runs on pushes and pull requests targeting `master` or `develop`, and can also be started manually. It restores and builds the solution, runs the full test suite, uploads TRX results, scans NuGet dependencies for vulnerabilities, scans the repository for secrets, and validates the API Docker image build.
+The [GitHub Actions workflow](.github/workflows/security.yml) runs on pushes and pull requests targeting `main`, `master`, or `develop`, and can also be started manually. It restores and builds the solution, runs the full test suite, uploads TRX results, scans NuGet dependencies for vulnerabilities, scans the repository for secrets, and validates the API Docker image build.
+
+## Production deployment
+
+Production deployment to MonsterASP.NET is documented in [Production deployment](docs/DEPLOYMENT.md). It covers the MSSQL and Redis configuration, required environment variables and GitHub secrets, the first-deployment checklist, and verification steps. The unified [security and deployment workflow](.github/workflows/security.yml) publishes the API and deploys it over FTP only on a push to `master`, and only after every security check, test, and publish step succeeds.
 
 ## Solution layout
 

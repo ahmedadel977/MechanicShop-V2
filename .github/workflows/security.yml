@@ -3,12 +3,14 @@ name: Security and Verification
 on:
   push:
     branches:
+      - main
       - master
       - develop
 
 
   pull_request:
     branches:
+      - main
       - master
       - develop
 
@@ -44,7 +46,7 @@ jobs:
       - name: Set up .NET
         uses: actions/setup-dotnet@v6
         with:
-          global-json-file: global.json
+          dotnet-version: '10.0.x'
 
       # Restore Dependencies
       - name: Restore
@@ -69,17 +71,43 @@ jobs:
             -- \
             --report-trx
 
+      - name: Verify tests actually executed
+        if: success()
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          trx_files="$(find TestResults -type f -name '*.trx' -print)"
+          if [ -z "$trx_files" ]; then
+            echo "::error::No TRX test result files were produced."
+            exit 1
+          fi
+
+          result_count="$(find TestResults -type f -name '*.trx' -print0 \
+            | xargs -0 grep -h -o '<UnitTestResult' \
+            | wc -l)"
+
+          echo "Test result files:"
+          printf '%s\n' "$trx_files"
+          echo "Executed test results: $result_count"
+
+          if [ "$result_count" -eq 0 ]; then
+            echo "::error::The test run produced no executed tests."
+            exit 1
+          fi
+
       - name: Upload Test Results
         if: always()
         uses: actions/upload-artifact@v6
         with:
           name: test-results
           path: TestResults/**/*.trx
-          if-no-files-found: ignore
+          if-no-files-found: error
           retention-days: 7
 
 
-    
+
+
 
 
   # ==========================================
@@ -99,7 +127,7 @@ jobs:
       - name: Set up .NET
         uses: actions/setup-dotnet@v6
         with:
-          global-json-file: global.json
+          dotnet-version: '10.0.x'
 
       - name: Restore
         run: |
@@ -177,3 +205,238 @@ jobs:
             -t mechanicshop:ci \
             -f src/MechanicShop.Api/Dockerfile \
             .
+
+
+  # ==========================================
+  # 5. Publish API
+  # ==========================================
+
+  publish:
+    name: Publish API
+
+    # Publishing only happens after every existing security check passes.
+    needs:
+      - verify
+      - dependency-security
+      - secret-scanning
+      - docker-validation
+
+    # Only the production branch is published and deployed.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+
+    runs-on: windows-latest
+
+    steps:
+
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.x'
+
+      # Restore only the API project for the MonsterASP win-x86 runtime.
+      - name: Restore API for win-x86
+        run: >
+          dotnet restore src/MechanicShop.Api/MechanicShop.Api.csproj
+          --runtime win-x86
+
+      - name: Publish API (Release, win-x86)
+        run: >
+          dotnet publish src/MechanicShop.Api/MechanicShop.Api.csproj
+          --configuration Release
+          --no-restore
+          --runtime win-x86
+          --self-contained true
+          --output publish
+
+      - name: Verify publish output
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          test -d publish
+          test -f publish/MechanicShop.Api.exe
+          test -f publish/MechanicShop.Api.dll
+          test -f publish/web.config
+          grep -qi 'hostingModel="inprocess"' publish/web.config
+          test -f publish/appsettings.json
+          test -f publish/appsettings.Production.json
+
+          echo "Publish output verified."
+
+      - name: Upload publish output
+        uses: actions/upload-artifact@v6
+        with:
+          name: api-publish
+          path: publish
+          if-no-files-found: error
+          retention-days: 7
+
+
+  # ==========================================
+  # 6. Deploy API to MonsterASP over FTP
+  # ==========================================
+
+  deploy:
+    name: Deploy API to MonsterASP (FTP)
+
+    # Explicitly depend on every prerequisite job, including publishing.
+    needs:
+      - verify
+      - dependency-security
+      - secret-scanning
+      - docker-validation
+      - publish
+
+    # Deployment is restricted to a push on the main branch.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+
+    runs-on: ubuntu-latest
+    environment: production
+
+    steps:
+
+      # Fail early and clearly when the FTP secrets are missing.
+      - name: Validate FTP credentials
+        id: ftp_credentials
+        shell: bash
+        env:
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+        run: |
+          set -euo pipefail
+
+          if [ -z "${FTP_USERNAME:-}" ]; then
+            echo "::error::FTP_USERNAME secret is not configured."
+            exit 1
+          fi
+
+          if [ -z "${FTP_PASSWORD:-}" ]; then
+            echo "::error::FTP_PASSWORD secret is not configured."
+            exit 1
+          fi
+
+          echo "FTP credentials are configured."
+
+      - name: Download publish output
+        uses: actions/download-artifact@v6
+        with:
+          name: api-publish
+          path: publish
+
+      - name: Verify publish directory
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          test -d publish
+          test -f publish/MechanicShop.Api.dll
+          test -f publish/web.config
+
+          echo "Publish directory verified."
+
+      - name: Create app_offline.htm
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          mkdir -p offline
+
+          cat > offline/app_offline.htm <<'HTML'
+          <!DOCTYPE html>
+          <html lang="en">
+          <head>
+            <meta charset="utf-8">
+            <meta name="viewport" content="width=device-width, initial-scale=1">
+            <title>MechanicShop - Maintenance</title>
+          </head>
+          <body style="font-family: system-ui, sans-serif; text-align: center; padding: 4rem;">
+            <h1>We&apos;ll be right back</h1>
+            <p>MechanicShop is being updated. Please try again in a few minutes.</p>
+          </body>
+          </html>
+          HTML
+
+      - name: Upload app_offline.htm (take application offline)
+        id: upload-offline
+        uses: SamKirkland/FTP-Deploy-Action@8e83cea8672e3fbcbb9fdafff34debf6ae4c5f65
+        with:
+          server: site112955.siteasp.net
+          username: ${{ secrets.FTP_USERNAME }}
+          password: ${{ secrets.FTP_PASSWORD }}
+          port: 21
+          protocol: ftp
+          local-dir: ./offline/
+          server-dir: ./wwwroot/
+          state-name: .ftp-deploy-offline-state.json
+          dangerous-clean-slate: false
+          log-level: standard
+
+      # Give IIS time to unload the application and release file locks.
+      - name: Wait for IIS to release file locks
+        shell: bash
+        run: sleep 20
+
+      # Non-destructive sync: upload published files only; never wipe wwwroot.
+      - name: Deploy published API (FTP sync)
+        id: sync
+        uses: SamKirkland/FTP-Deploy-Action@8e83cea8672e3fbcbb9fdafff34debf6ae4c5f65
+        with:
+          server: site112955.siteasp.net
+          username: ${{ secrets.FTP_USERNAME }}
+          password: ${{ secrets.FTP_PASSWORD }}
+          port: 21
+          protocol: ftp
+          local-dir: ./publish/
+          server-dir: ./wwwroot/
+          state-name: .ftp-deploy-publish-state.json
+          dangerous-clean-slate: false
+          exclude: |
+            app_offline.htm
+            **/app_offline.htm
+            .ftp-deploy-*.json
+            **/.ftp-deploy-*.json
+          log-level: standard
+
+      # Always attempt to bring the site back online, even if the sync failed.
+      - name: Bring application back online (remove app_offline.htm)
+        if: always() && steps.ftp_credentials.outcome == 'success'
+        shell: bash
+        env:
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+        run: |
+          set -euo pipefail
+
+          python3 - <<'PY'
+          import ftplib
+          import os
+          import sys
+
+          host = "site112955.siteasp.net"
+
+          try:
+              ftp = ftplib.FTP()
+              ftp.connect(host, 21, timeout=30)
+              ftp.login(os.environ["FTP_USERNAME"], os.environ["FTP_PASSWORD"])
+
+              try:
+                  ftp.cwd("wwwroot")
+                  names = {os.path.basename(name.rstrip("/")) for name in ftp.nlst()}
+
+                  if "app_offline.htm" in names:
+                      ftp.delete("app_offline.htm")
+                      print("app_offline.htm removed; application is back online.")
+                  else:
+                      print("app_offline.htm was not present; application is online.")
+              finally:
+                  try:
+                      ftp.quit()
+                  except Exception:
+                      ftp.close()
+          except Exception as exc:
+              print(f"::error::Failed to remove app_offline.htm: {exc}")
+              sys.exit(1)
+          PY
