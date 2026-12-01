@@ -18,6 +18,7 @@ using Microsoft.IdentityModel.Tokens;
 using System.Text;
 using System.Security.Claims;
 using MechanicShop.Infrastructure.BackgroundJobs;
+using StackExchange.Redis;
 
 namespace Microsoft.Extensions.DependencyInjection;
 
@@ -144,9 +145,14 @@ public static class DependencyInjection
                 policy.Requirements.Add(new ActiveBranchAccessRequirement()));
 
         services.AddTransient<IIdentityService, IdentityService>();
+
+        var redisConnectionString = configuration.GetConnectionString("Redis");
+        ArgumentNullException.ThrowIfNull(redisConnectionString, "ConnectionStrings:Redis");
+        var normalizedRedisConnectionString = NormalizeRedisConnectionString(redisConnectionString);
+
         services.AddStackExchangeRedisCache(options =>
         {
-            options.Configuration = configuration.GetConnectionString("Redis");
+            options.Configuration = normalizedRedisConnectionString;
             // برنامج Redis يحتاج إلى اسم فريد لتحديد مثيل التخزين المؤقت، يمكنك تغييره حسب الحاجة
             options.InstanceName = "M02";
         });
@@ -154,7 +160,7 @@ public static class DependencyInjection
         services.AddHealthChecks()
          .AddRedis(
         redisConnectionString:
-            configuration.GetConnectionString("Redis")!,
+            normalizedRedisConnectionString,
         name: "redis",
         tags: ["cache", "ready"]);
 
@@ -181,5 +187,41 @@ public static class DependencyInjection
 
         return services;
         }
+
+    /// <summary>
+    /// Accepts both the StackExchange.Redis key/value form and the
+    /// redis:// or rediss:// URI form used by managed Redis providers.
+    /// </summary>
+    private static string NormalizeRedisConnectionString(string connectionString)
+    {
+        if (!Uri.TryCreate(connectionString, UriKind.Absolute, out var uri)
+            || (uri.Scheme != "redis" && uri.Scheme != "rediss"))
+        {
+            return connectionString;
+        }
+
+        var options = new ConfigurationOptions
+        {
+            AbortOnConnectFail = false,
+            Ssl = uri.Scheme == "rediss"
+        };
+        options.EndPoints.Add(uri.Host, uri.Port > 0 ? uri.Port : 6379);
+
+        if (!string.IsNullOrWhiteSpace(uri.UserInfo))
+        {
+            var parts = uri.UserInfo.Split(':', 2);
+            if (parts.Length > 0 && !string.IsNullOrWhiteSpace(parts[0]))
+            {
+                options.User = Uri.UnescapeDataString(parts[0]);
+            }
+
+            if (parts.Length > 1)
+            {
+                options.Password = Uri.UnescapeDataString(parts[1]);
+            }
+        }
+
+        return options.ToString();
+    }
 
     }

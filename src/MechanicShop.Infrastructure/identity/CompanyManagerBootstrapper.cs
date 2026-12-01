@@ -19,19 +19,32 @@ public sealed class CompanyManagerBootstrapper(
     IHostEnvironment environment,
     ILogger<CompanyManagerBootstrapper> logger)
 {
+    private const int MinimumProductionPasswordLength = 12;
+
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
 
     public async Task BootstrapAsync(CancellationToken cancellationToken = default)
     {
-        if (!environment.IsDevelopment())
+        if (environment.IsEnvironment("Testing"))
         {
-            throw new InvalidOperationException("Company Manager bootstrap is only available in Development.");
+            return;
         }
 
+        var isProduction = environment.IsProduction();
         var email = configuration["Bootstrap:CompanyManagerEmail"]?.Trim();
         if (string.IsNullOrWhiteSpace(email))
         {
-            logger.LogWarning("Company Manager bootstrap was skipped because no bootstrap email is configured.");
+            logger.LogWarning(
+                "Company Manager bootstrap was skipped because no bootstrap email is configured for the {Environment} environment.",
+                environment.EnvironmentName);
+            return;
+        }
+
+        var configuredPassword = configuration["Bootstrap:CompanyManagerPassword"];
+        if (isProduction && string.IsNullOrWhiteSpace(configuredPassword))
+        {
+            logger.LogWarning(
+                "Company Manager bootstrap was skipped because Bootstrap:CompanyManagerPassword is not configured in Production.");
             return;
         }
 
@@ -39,6 +52,14 @@ public sealed class CompanyManagerBootstrapper(
         if (existingUser is not null)
         {
             await EnsureExistingAccountIsCompanyManagerAsync(existingUser, cancellationToken);
+
+            if (isProduction)
+            {
+                // Production must never rewrite an existing administrator password.
+                logger.LogInformation("The configured Company Manager account already exists and was left unchanged.");
+                return;
+            }
+
             await ApplyConfiguredPasswordAsync(existingUser);
             return;
         }
@@ -52,12 +73,28 @@ public sealed class CompanyManagerBootstrapper(
             return;
         }
 
-        var credentialPath = GetCredentialPath(email);
-        var credentials = await ReadOrCreateCredentialsAsync(
-            email,
-            credentialPath,
-            configuration["Bootstrap:CompanyManagerPassword"],
-            cancellationToken);
+        BootstrapCredentials credentials;
+        if (isProduction)
+        {
+            if (configuredPassword!.Length < MinimumProductionPasswordLength)
+            {
+                throw new InvalidOperationException(
+                    $"Bootstrap:CompanyManagerPassword must contain at least {MinimumProductionPasswordLength} characters in Production.");
+            }
+
+            // Production credentials come only from secure configuration and are never written to disk.
+            credentials = new BootstrapCredentials(email, configuredPassword, Guid.NewGuid());
+        }
+        else
+        {
+            var credentialPath = GetCredentialPath(email);
+            credentials = await ReadOrCreateCredentialsAsync(
+                email,
+                credentialPath,
+                configuredPassword,
+                cancellationToken);
+        }
+
         var employeeResult = Employee.Create(
             credentials.EmployeeId,
             "Company",
@@ -66,7 +103,8 @@ public sealed class CompanyManagerBootstrapper(
             AccessScope.Company);
         if (employeeResult.IsError)
         {
-            throw new InvalidOperationException("The initial Company Manager employee could not be created.");
+            throw new InvalidOperationException(
+                $"The initial Company Manager employee could not be created: {employeeResult.TopError.Description}");
         }
 
         await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
@@ -96,7 +134,9 @@ public sealed class CompanyManagerBootstrapper(
         await context.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
 
-        logger.LogInformation("Initial Company Manager account and employee record were created.");
+        logger.LogInformation(
+            "Initial Company Manager account and employee record were created for the {Environment} environment.",
+            environment.EnvironmentName);
     }
 
     private async Task ApplyConfiguredPasswordAsync(AppUser user)

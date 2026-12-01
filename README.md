@@ -98,7 +98,7 @@ dotnet restore MechanicShop.slnx -p:RestoreProjectFilterMode=inclusionlist
 dotnet run --project src/MechanicShop.Api/MechanicShop.Api.csproj
 ```
 
-The solution file includes the Visual Studio Docker Compose project. The restore filter excludes that non-NuGet project while restoring the .NET projects. In Development, the API applies EF Core migrations and seeds development data at startup. Review the selected environment and database before connecting to any database containing important data.
+The solution file includes the Visual Studio Docker Compose project. The restore filter excludes that non-NuGet project while restoring the .NET projects. At startup the API applies EF Core migrations and idempotent seed data in every environment, controlled by `Database:ApplyMigrationsOnStartup` and `Database:SeedOnStartup`. Development and Testing also seed test accounts; Production seeds only the intended business data and a Company Manager bootstrapped from secure configuration. Review the selected environment and database before connecting to any database containing important data.
 
 The API health endpoint is `/health`. In Development, OpenAPI, Swagger UI, and Scalar are enabled. Work-order notifications use the SignalR hub at `/hubs/workorders`.
 

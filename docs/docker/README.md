@@ -76,9 +76,9 @@ The application connects to SQL Server using `sqlserver,1433` and Redis using `r
 
 Inside a container, `localhost` refers to the container itself, not another service.
 
-The application automatically initializes the database in the Development environment only.
+The application applies EF Core migrations and idempotent seed data at startup in every environment, controlled by `Database:ApplyMigrationsOnStartup` and `Database:SeedOnStartup`. Development and Testing also seed test accounts; Production seeds only the intended business data and a Company Manager from secure configuration. Destructive resets are refused outside Development/Testing.
 
-In Production, apply EF Core migrations as an approved deployment step before starting the new application version. Make sure to create a database backup according to your operational procedures.
+For a multi-replica deployment, or when migrations must be a separate controlled step, set `Database__ApplyMigrationsOnStartup=false` and apply migrations before starting the new application version. Make sure to create a database backup according to your operational procedures.
 
 The default `MSSQL_PID=Developer` configuration is suitable for development and testing only.
 

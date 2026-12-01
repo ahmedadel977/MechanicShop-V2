@@ -13,7 +13,7 @@ services:
       ASPNETCORE_Kestrel__Certificates__Default__Path: /https/mechanicshop.pfx
       ASPNETCORE_Kestrel__Certificates__Default__Password: ${HTTPS_CERT_PASSWORD:?Set HTTPS_CERT_PASSWORD in .env}
       ConnectionStrings__DefaultConnection: "Server=sqlserver,1433;Database=MechanicShopDb;User Id=sa;Password=${MSSQL_SA_PASSWORD:?Set MSSQL_SA_PASSWORD in .env};Encrypt=True;TrustServerCertificate=True;MultipleActiveResultSets=True"
-      ConnectionStrings__Redis: redis:6379
+      ConnectionStrings__Redis: ${REDIS_CONNECTION_STRING:-redis:6379}
       JwtSettings__Secret: ${JWT_SECRET:?Set JWT_SECRET in .env}
       Bootstrap__CompanyManagerEmail: ${BOOTSTRAP_COMPANY_MANAGER_EMAIL:-}
       Bootstrap__CompanyManagerPassword: ${BOOTSTRAP_COMPANY_MANAGER_PASSWORD:-}

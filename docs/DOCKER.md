@@ -107,7 +107,7 @@ The `sqlserver` service uses SQL Server 2022 CU28 on Ubuntu. Compose sets `ACCEP
 
 The API connection string selects database `MechanicShopDb`, uses the `sa` login, and enables encryption with `TrustServerCertificate=True` for this local container network. This certificate setting is not a production TLS configuration.
 
-`ApplicationDbContextInitialiser` applies EF Core migrations and seeds data when `InitialiseDatabaseAsync` is called. In the API startup code this call is inside the Development environment branch. The supplied Compose override sets `ASPNETCORE_ENVIRONMENT=Development`, so local Compose startup applies migrations and development seeding. The base Compose file defaults to Production; if run without the override, this startup migration call is not made. Review the API startup and initializer before changing environments.
+`ApplicationDbContextInitialiser` applies EF Core migrations and idempotent seed data when `InitialiseDatabaseAsync` is called. The API calls it in every environment, controlled by `Database:ApplyMigrationsOnStartup` and `Database:SeedOnStartup`. The supplied Compose override sets `ASPNETCORE_ENVIRONMENT=Development`, so local Compose startup applies migrations and development seeding. In Production the same call applies migrations and the non-test seed data; destructive resets are refused outside Development/Testing. Review the API startup and initializer before changing environments.
 
 For EF Core CLI inspection, the Infrastructure project is the migrations target and the API is the startup project. Use a repository-approved EF CLI version:
 
@@ -116,7 +116,7 @@ dotnet tool install --global dotnet-ef
 dotnet ef migrations list --project src/MechanicShop.Infrastructure/MechanicShop.Infrastructure.csproj --startup-project src/MechanicShop.Api/MechanicShop.Api.csproj
 ~~~
 
-The runtime image does not include the EF CLI or SDK. Create migrations with the .NET SDK on the host (or in a dedicated SDK container) using the same project paths. For deployments, run reviewed migrations as a controlled release step; do not depend on every API replica attempting schema changes during startup.
+The runtime image does not include the EF CLI or SDK. Create migrations with the .NET SDK on the host (or in a dedicated SDK container) using the same project paths. Startup migration is convenient for a single-instance deployment such as MonsterASP, but multiple replicas can race. For multi-replica deployments, set `Database__ApplyMigrationsOnStartup=false`, run reviewed migrations as a controlled release step, and start the new application version afterwards. Set `Database__SeedOnStartup=false` if seeding must be a separate controlled step.
 
 ## 6. Redis
 
@@ -137,7 +137,10 @@ The Compose file requires values for `MSSQL_ACCEPT_EULA`, `MSSQL_SA_PASSWORD`, `
 | `MSSQL_SA_PASSWORD` | `sqlserver`, API connection | SQL Server `sa` password; used by the API connection string and required. |
 | `MSSQL_HOST_PORT` | `sqlserver` override | Optional host port mapped to 1433. |
 | `REDIS_HOST_PORT` | `redis` override | Optional host port mapped to container port 6379; defaults to host port 6380. |
+| `REDIS_CONNECTION_STRING` | `api` | Optional external Redis connection string; defaults to the local `redis:6379` service. Accepts the StackExchange.Redis key/value form or a `redis://` / `rediss://` URL. |
 | `JWT_SECRET` | `api` | Required JWT signing secret; application validation requires at least 32 UTF-8 bytes. |
+| `BOOTSTRAP_COMPANY_MANAGER_EMAIL` | `api` | Optional one-time Company Manager email for Development/Production bootstrap. |
+| `BOOTSTRAP_COMPANY_MANAGER_PASSWORD` | `api` | Optional Company Manager password. Production requires at least 12 characters and never overwrites an existing account password. |
 | `SEQ_ACCEPT_EULA` | `seq` | Required explicit Seq license acceptance. |
 | `SEQ_ADMIN_USER` | `seq` | First-run Seq administrator name; defaults to `admin`. |
 | `SEQ_ADMIN_PASSWORD` | `seq` | Required first-run Seq administrator password. |

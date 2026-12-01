@@ -14,7 +14,7 @@ var builder = WebApplication.CreateBuilder(args);
 
 // Add services to the container.
 builder.Services
-    .AddPresentation(builder.Configuration)
+    .AddPresentation(builder.Configuration, builder.Environment)
     .AddApplication()
     .AddInfrastructure(builder.Configuration);
 
@@ -61,13 +61,16 @@ if (app.Environment.IsDevelopment())
     });
 
     app.MapScalarApiReference();
-
-    await app.InitialiseDatabaseAsync();
 }
 else
 {
     app.UseHsts();
 }
+
+// Apply migrations and idempotent seed data in every environment. The initialiser
+// refuses destructive resets outside Development/Testing and honours the
+// Database:ApplyMigrationsOnStartup / Database:SeedOnStartup switches.
+await app.InitialiseDatabaseAsync();
 
 app.UseCoreMiddlewares(builder.Configuration);
 

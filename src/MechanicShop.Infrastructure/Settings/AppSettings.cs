@@ -14,4 +14,10 @@ public class AppSettings
     public int OverdueBookingCleanupFrequencyMinutes { get; set; }
     public string CorsPolicyName { get; set; } = default!;
     public string[] AllowedOrigins { get; set; } = default!;
+
+    /// <summary>
+    /// Gets or sets the origins allowed in Production. Kept separate from
+    /// <see cref="AllowedOrigins"/> so development origins are never reused in Production.
+    /// </summary>
+    public string[] ProductionAllowedOrigins { get; set; } = [];
 }

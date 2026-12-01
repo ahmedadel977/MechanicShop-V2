@@ -25,7 +25,10 @@ namespace Microsoft.Extensions.DependencyInjection;
 
 public static class DependencyInjection
 {
-    public static IServiceCollection AddPresentation(this IServiceCollection services, IConfiguration configuration)
+    public static IServiceCollection AddPresentation(
+        this IServiceCollection services,
+        IConfiguration configuration,
+        IHostEnvironment environment)
     {
         services.Configure<AppSettings>(configuration.GetSection("AppSettings"));
 
@@ -37,7 +40,7 @@ public static class DependencyInjection
                 .AddExceptionHandling()
                 .AddControllerWithJsonConfiguration()
                 .AddValidation()
-                .AddConfiguredCors(configuration)
+                .AddConfiguredCors(configuration, environment)
                 .AddIdentityInfrastructure()
                 .AddAppRateLimiting(configuration)
                 .AddAppOutputCaching()
@@ -276,17 +279,48 @@ private static string UserPartition(HttpContext context) =>
         return services;
     }
 
-    public static IServiceCollection AddConfiguredCors(this IServiceCollection services, IConfiguration configuration)
+    public static IServiceCollection AddConfiguredCors(
+        this IServiceCollection services,
+        IConfiguration configuration,
+        IHostEnvironment environment)
     {
         var appSettings = configuration.GetSection("AppSettings").Get<AppSettings>()!;
 
+        var configuredOrigins = environment.IsProduction()
+            ? appSettings.ProductionAllowedOrigins
+            : appSettings.AllowedOrigins;
+
+        var origins = (configuredOrigins ?? [])
+            .Where(origin => !string.IsNullOrWhiteSpace(origin))
+            .Select(origin => origin.Trim())
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+
+        if (environment.IsProduction())
+        {
+            // Production must never fall back to localhost or plain-HTTP origins.
+            origins = origins
+                .Where(origin =>
+                    Uri.TryCreate(origin, UriKind.Absolute, out var uri)
+                    && uri.Scheme == Uri.UriSchemeHttps
+                    && !uri.IsLoopback)
+                .ToArray();
+        }
+
         services.AddCors(options => options.AddPolicy(
             appSettings.CorsPolicyName,
-            policy => policy
-                .WithOrigins(appSettings.AllowedOrigins!)
-                .AllowAnyHeader()
-                .AllowAnyMethod()
-                .AllowCredentials()));
+            policy =>
+            {
+                if (origins.Length > 0)
+                {
+                    policy.WithOrigins(origins);
+                }
+
+                policy
+                    .AllowAnyHeader()
+                    .AllowAnyMethod()
+                    .AllowCredentials();
+            }));
 
         return services;
     }
