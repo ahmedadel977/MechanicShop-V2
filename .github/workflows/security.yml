@@ -374,14 +374,38 @@ jobs:
           dangerous-clean-slate: false
           log-level: standard
 
-      # Give IIS time to unload the application and release file locks.
-      - name: Wait for IIS to release file locks
+      # Wait until the application has actually stopped (app_offline.htm makes
+      # ASP.NET Core return HTTP 503). IIS must unload w3wp.exe before the FTP
+      # server can replace the locked MechanicShop.Api.dll.
+      - name: Wait for the application to go offline
         shell: bash
-        run: sleep 20
+        run: |
+          set -euo pipefail
+
+          url="https://mechanicshop-api.runasp.net/health"
+
+          for attempt in $(seq 1 30); do
+            code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "$url" || true)"
+            code="${code:-000}"
+            echo "health check ${attempt}: HTTP ${code}"
+
+            if [ "$code" != "200" ]; then
+              echo "The application is offline (HTTP ${code}); file handles should be released."
+              sleep 5
+              exit 0
+            fi
+
+            sleep 4
+          done
+
+          echo "::warning::The application still responds with HTTP 200 after 120 seconds."
+          echo "::warning::app_offline.htm may not be honoured by the host; the FTP sync will still be attempted."
+          sleep 10
 
       # Non-destructive sync: upload published files only; never wipe wwwroot.
-      - name: Deploy published API (FTP sync)
-        id: sync
+      - name: Deploy published API (FTP sync, attempt 1)
+        id: sync1
+        continue-on-error: true
         uses: SamKirkland/FTP-Deploy-Action@8e83cea8672e3fbcbb9fdafff34debf6ae4c5f65
         with:
           server: site112955.siteasp.net
@@ -399,6 +423,67 @@ jobs:
             .ftp-deploy-*.json
             **/.ftp-deploy-*.json
           log-level: standard
+
+      - name: Cool down before FTP retry 1
+        if: steps.sync1.outcome == 'failure'
+        shell: bash
+        run: sleep 20
+
+      - name: Deploy published API (FTP sync, attempt 2)
+        id: sync2
+        if: steps.sync1.outcome == 'failure'
+        continue-on-error: true
+        uses: SamKirkland/FTP-Deploy-Action@8e83cea8672e3fbcbb9fdafff34debf6ae4c5f65
+        with:
+          server: site112955.siteasp.net
+          username: ${{ secrets.FTP_USERNAME }}
+          password: ${{ secrets.FTP_PASSWORD }}
+          port: 21
+          protocol: ftp
+          local-dir: ./publish/
+          server-dir: ./wwwroot/
+          state-name: .ftp-deploy-publish-state.json
+          dangerous-clean-slate: false
+          exclude: |
+            app_offline.htm
+            **/app_offline.htm
+            .ftp-deploy-*.json
+            **/.ftp-deploy-*.json
+          log-level: standard
+
+      - name: Cool down before FTP retry 2
+        if: steps.sync1.outcome == 'failure' && steps.sync2.outcome == 'failure'
+        shell: bash
+        run: sleep 30
+
+      - name: Deploy published API (FTP sync, attempt 3)
+        id: sync3
+        if: steps.sync1.outcome == 'failure' && steps.sync2.outcome == 'failure'
+        continue-on-error: true
+        uses: SamKirkland/FTP-Deploy-Action@8e83cea8672e3fbcbb9fdafff34debf6ae4c5f65
+        with:
+          server: site112955.siteasp.net
+          username: ${{ secrets.FTP_USERNAME }}
+          password: ${{ secrets.FTP_PASSWORD }}
+          port: 21
+          protocol: ftp
+          local-dir: ./publish/
+          server-dir: ./wwwroot/
+          state-name: .ftp-deploy-publish-state.json
+          dangerous-clean-slate: false
+          exclude: |
+            app_offline.htm
+            **/app_offline.htm
+            .ftp-deploy-*.json
+            **/.ftp-deploy-*.json
+          log-level: standard
+
+      - name: Fail when every FTP sync attempt failed
+        if: steps.sync3.outcome == 'failure'
+        shell: bash
+        run: |
+          echo "::error::FTP sync failed after three attempts. The host is still locking MechanicShop.Api.dll; stop the website in the MonsterASP control panel and retry."
+          exit 1
 
       # Always attempt to bring the site back online, even if the sync failed.
       - name: Bring application back online (remove app_offline.htm)
@@ -440,3 +525,28 @@ jobs:
               print(f"::error::Failed to remove app_offline.htm: {exc}")
               sys.exit(1)
           PY
+
+      # The deployment is only complete when the API answers again.
+      - name: Verify the application is back online
+        if: success()
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          url="https://mechanicshop-api.runasp.net/health"
+
+          for attempt in $(seq 1 45); do
+            code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "$url" || true)"
+            code="${code:-000}"
+            echo "health check ${attempt}: HTTP ${code}"
+
+            if [ "$code" = "200" ]; then
+              echo "The application is back online."
+              exit 0
+            fi
+
+            sleep 4
+          done
+
+          echo "::error::The application did not return HTTP 200 after 180 seconds."
+          exit 1
