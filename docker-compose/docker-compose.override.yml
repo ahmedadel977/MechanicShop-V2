@@ -16,9 +16,13 @@ services:
       - "${SEQ_HOST_PORT:-5341}:80"
       - "${SEQ_INGEST_HOST_PORT:-5342}:5341"
 
+  otel-collector:
+    ports:
+      - "127.0.0.1:${OTEL_GRPC_HOST_PORT:-4317}:4317"
+
   prometheus:
     ports:
-      - "${PROMETHEUS_HOST_PORT:-9090}:9090"
+      - "127.0.0.1:${PROMETHEUS_HOST_PORT:-9090}:9090"
 
   grafana:
     ports:

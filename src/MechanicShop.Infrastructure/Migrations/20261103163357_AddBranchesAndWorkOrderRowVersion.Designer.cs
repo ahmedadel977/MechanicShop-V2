@@ -15,7 +15,7 @@ namespace MechanicShop.Infrastructure.Migrations
     [Migration("20261103163357_AddBranchesAndWorkOrderRowVersion")]
     partial class AddBranchesAndWorkOrderRowVersion
     {
-        /// <summary>بناء نموذج EF Core بعد تطبيق الترحيل.</summary>
+        /// <summary>Build the EF Core model after applying this migration.</summary>
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
         {
 #pragma warning disable 612, 618

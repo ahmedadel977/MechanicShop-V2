@@ -51,7 +51,7 @@ public sealed class InvoicePdfGenerator : IInvoicePdfGenerator
                 {
                     container.Row(logoRow =>
                     {
-                        // أيقونة مفتاح صيانة بصيغة SVG لتجنب الاعتماد على glyph خارجي.
+                        // Embed the maintenance wrench as SVG to avoid an external glyph dependency.
                         logoRow.ConstantItem(50).Height(50)
                             .Background(Colors.Red.Medium)
                             .AlignCenter()

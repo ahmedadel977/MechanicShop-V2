@@ -9,7 +9,7 @@ using MechanicShop.Tests.Common.Customers;
 using MechanicShop.Tests.Common.Employees;
 using MechanicShop.Tests.Common.RepaireTasks;
 using MechanicShop.Tests.Common.WorkOrders;
-// استخدم Namespace الـ Factories الموجود في اختباراتك السابقة.
+// Use the Factories namespace used by the other tests.
 
 using MediatR;
 using Microsoft.EntityFrameworkCore;

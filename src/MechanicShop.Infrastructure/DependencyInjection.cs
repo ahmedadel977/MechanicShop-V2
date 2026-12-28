@@ -18,7 +18,6 @@ using Microsoft.IdentityModel.Tokens;
 using System.Text;
 using System.Security.Claims;
 using MechanicShop.Infrastructure.BackgroundJobs;
-using StackExchange.Redis;
 
 namespace Microsoft.Extensions.DependencyInjection;
 
@@ -44,7 +43,7 @@ public static class DependencyInjection
 
 
         ArgumentNullException.ThrowIfNull(connectionString);
-        
+
 
         services.AddScoped<ISaveChangesInterceptor, AuditableEntityInterceptor>();
 
@@ -63,69 +62,66 @@ public static class DependencyInjection
 
 
         var jwtSettingsSection = configuration.GetSection("JwtSettings");
+        var jwtSettings = jwtSettingsSection.Get<JwtSettings>() ?? new JwtSettings();
+
         services.AddOptions<JwtSettings>()
             .Bind(jwtSettingsSection)
             .Validate(settings => settings.IsValid,
-                "JwtSettings requires a signing key of at least 32 UTF-8 bytes, a non-empty issuer and audience, and a token lifetime from 1 to 1440 minutes.")
+                "JwtSettings requires a secret of at least 32 UTF-8 bytes, an issuer, an audience, and a positive token lifetime.")
             .ValidateOnStart();
 
-            services.AddAuthentication(options =>
+        services.AddAuthentication(options =>
+        {
+            options.DefaultAuthenticateScheme = JwtBearerDefaults.AuthenticationScheme;
+            options.DefaultChallengeScheme = JwtBearerDefaults.AuthenticationScheme;
+        }).AddJwtBearer(options =>
+        {
+            options.TokenValidationParameters = new TokenValidationParameters
             {
-                options.DefaultAuthenticateScheme = JwtBearerDefaults.AuthenticationScheme;
-                options.DefaultChallengeScheme = JwtBearerDefaults.AuthenticationScheme;
-            }).AddJwtBearer(options =>
-            {
-                options.Events = new JwtBearerEvents
-                {
-                    OnMessageReceived = context =>
-                    {
-                        var accessToken = context.Request.Query["access_token"].ToString();
-                        if (!string.IsNullOrEmpty(accessToken)
-                            && context.HttpContext.Request.Path.StartsWithSegments("/hubs/workorders"))
-                        {
-                            context.Token = accessToken;
-                        }
+                ValidateIssuer = true,
+                ValidateAudience = true,
+                ValidateLifetime = true,
+                ClockSkew = TimeSpan.Zero,
+                ValidateIssuerSigningKey = true,
+                RequireSignedTokens = true,
+                ValidAlgorithms = [SecurityAlgorithms.HmacSha256],
+                ValidIssuer = jwtSettings.Issuer,
+                ValidAudience = jwtSettings.Audience,
+                IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtSettings.Secret)),
+                NameClaimType = ClaimTypes.NameIdentifier,
+                RoleClaimType = ClaimTypes.Role
+            };
 
-                        return Task.CompletedTask;
+            options.Events = new JwtBearerEvents
+            {
+                OnMessageReceived = context =>
+                {
+                    var accessToken = context.Request.Query["access_token"].ToString();
+                    if (!string.IsNullOrEmpty(accessToken)
+                        && context.HttpContext.Request.Path.StartsWithSegments("/hubs/workorders"))
+                    {
+                        context.Token = accessToken;
                     }
-                };
-            });
 
-            services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme)
-                .Configure<Microsoft.Extensions.Options.IOptions<JwtSettings>>((options, jwtOptions) =>
-                {
-                    var jwtSettings = jwtOptions.Value;
-                    options.TokenValidationParameters = new TokenValidationParameters
-                    {
-                        ValidateIssuer = true,
-                        ValidateAudience = true,
-                        ValidateLifetime = true,
-                        ClockSkew = TimeSpan.Zero,
-                        ValidateIssuerSigningKey = true,
-                        RequireSignedTokens = true,
-                        ValidAlgorithms = [SecurityAlgorithms.HmacSha256],
-                        ValidIssuer = jwtSettings.Issuer,
-                        ValidAudience = jwtSettings.Audience,
-                        IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtSettings.Secret)),
-                        NameClaimType = ClaimTypes.NameIdentifier,
-                        RoleClaimType = ClaimTypes.Role
-                    };
-                });
+                    return Task.CompletedTask;
+                }
+            };
+        });
 
-            services
-            .AddIdentityCore<AppUser>(options =>
-            {
-                options.Password.RequiredLength = 12;
-                options.Password.RequireDigit = false;
-                options.Password.RequireNonAlphanumeric = false;
-                options.Password.RequireUppercase = false;
-                options.Password.RequireLowercase = false;
-                options.Password.RequiredUniqueChars = 1;
-                options.SignIn.RequireConfirmedAccount = false;
-            })
-            .AddRoles<IdentityRole>()
-            .AddEntityFrameworkStores<AppDbContext>()
-            .AddDefaultTokenProviders(); ;
+        services
+        .AddIdentityCore<AppUser>(options =>
+        {
+            options.Password.RequiredLength = 6;
+            options.Password.RequireDigit = false;
+            options.Password.RequireNonAlphanumeric = false;
+            options.Password.RequireUppercase = false;
+            options.Password.RequireLowercase = false;
+            options.Password.RequiredUniqueChars = 1;
+            options.SignIn.RequireConfirmedAccount = false;
+        })
+        .AddRoles<IdentityRole>()
+        .AddEntityFrameworkStores<AppDbContext>()
+        .AddDefaultTokenProviders(); ;
         // SCOPE AUZ
 
         services.AddScoped<IAuthorizationHandler, LaborAssignedHandler>();
@@ -145,83 +141,42 @@ public static class DependencyInjection
                 policy.Requirements.Add(new ActiveBranchAccessRequirement()));
 
         services.AddTransient<IIdentityService, IdentityService>();
-
-        var redisConnectionString = configuration.GetConnectionString("Redis");
-        ArgumentNullException.ThrowIfNull(redisConnectionString, "ConnectionStrings:Redis");
-        var normalizedRedisConnectionString = NormalizeRedisConnectionString(redisConnectionString);
-
         services.AddStackExchangeRedisCache(options =>
         {
-            options.Configuration = normalizedRedisConnectionString;
-            // برنامج Redis يحتاج إلى اسم فريد لتحديد مثيل التخزين المؤقت، يمكنك تغييره حسب الحاجة
+            options.Configuration = configuration.GetConnectionString("Redis");
+            // Redis uses this unique instance name to namespace cache entries.
             options.InstanceName = "M02";
         });
 
         services.AddHealthChecks()
          .AddRedis(
         redisConnectionString:
-            normalizedRedisConnectionString,
+            configuration.GetConnectionString("Redis")!,
         name: "redis",
         tags: ["cache", "ready"]);
 
 
         services.AddHybridCache(options => options.DefaultEntryOptions = new HybridCacheEntryOptions
-            {
-                Expiration = TimeSpan.FromMinutes(10), // L2, L3
-                LocalCacheExpiration = TimeSpan.FromSeconds(30), // L1
-            });
-           // ادخال داتا
-            services.AddScoped<ApplicationDbContextInitialiser>();
-            services.AddScoped<CompanyManagerBootstrapper>();
-            services.AddScoped<IWorkOrderPolicy, WorkOrderPolicy>();
+        {
+            Expiration = TimeSpan.FromMinutes(10), // L2, L3
+            LocalCacheExpiration = TimeSpan.FromSeconds(30), // L1
+        });
+        // Register database initialization and seed-data services.
+        services.AddScoped<ApplicationDbContextInitialiser>();
+        services.AddScoped<CompanyManagerBootstrapper>();
+        services.AddScoped<IWorkOrderPolicy, WorkOrderPolicy>();
 
-            services.AddScoped<ITokenProvider, TokenProvider>();
+        services.AddScoped<ITokenProvider, TokenProvider>();
 
-            services.AddScoped<IInvoicePdfGenerator, InvoicePdfGenerator>();
+        services.AddScoped<IInvoicePdfGenerator, InvoicePdfGenerator>();
 
-            services.AddScoped<INotificationService, NotificationService>();
+        services.AddScoped<INotificationService, NotificationService>();
 
-            services.AddScoped<IWorkOrderNotifier, SignalRWorkOrderNotifier>();
-            // backGOUND
-            services.AddHostedService<OverdueBookingCleanupService>();
+        services.AddScoped<IWorkOrderNotifier, SignalRWorkOrderNotifier>();
+        // backGOUND
+        services.AddHostedService<OverdueBookingCleanupService>();
 
         return services;
-        }
-
-    /// <summary>
-    /// Accepts both the StackExchange.Redis key/value form and the
-    /// redis:// or rediss:// URI form used by managed Redis providers.
-    /// </summary>
-    private static string NormalizeRedisConnectionString(string connectionString)
-    {
-        if (!Uri.TryCreate(connectionString, UriKind.Absolute, out var uri)
-            || (uri.Scheme != "redis" && uri.Scheme != "rediss"))
-        {
-            return connectionString;
-        }
-
-        var options = new ConfigurationOptions
-        {
-            AbortOnConnectFail = false,
-            Ssl = uri.Scheme == "rediss"
-        };
-        options.EndPoints.Add(uri.Host, uri.Port > 0 ? uri.Port : 6379);
-
-        if (!string.IsNullOrWhiteSpace(uri.UserInfo))
-        {
-            var parts = uri.UserInfo.Split(':', 2);
-            if (parts.Length > 0 && !string.IsNullOrWhiteSpace(parts[0]))
-            {
-                options.User = Uri.UnescapeDataString(parts[0]);
-            }
-
-            if (parts.Length > 1)
-            {
-                options.Password = Uri.UnescapeDataString(parts[1]);
-            }
-        }
-
-        return options.ToString();
     }
 
-    }
+}

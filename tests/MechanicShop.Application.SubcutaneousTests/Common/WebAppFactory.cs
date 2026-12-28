@@ -94,7 +94,7 @@ public class WebAppFactory : WebApplicationFactory<IAssemblyMarker>, IAsyncLifet
             services.RemoveAll<ICurrentBranchContext>();
             services.AddScoped<ICurrentBranchContext, TestCurrentBranchContext>();
 
-            // تستخدم Application handlers الـHybridCache؛ نستخدم Cache داخل العملية بدلًا من Redis خارجي.
+            // Application handlers use HybridCache; use an in-process cache instead of external Redis in tests.
             services.RemoveAll<IDistributedCache>();
             services.AddDistributedMemoryCache();
             services.RemoveAll<INotificationService>();
@@ -119,7 +119,7 @@ public class WebAppFactory : WebApplicationFactory<IAssemblyMarker>, IAsyncLifet
 
             services.RemoveAll<AppSettings>();
 
-            // تطبيق قيم إعدادات الاختبار بعد الإعدادات الأساسية.
+            // Apply test configuration after the base settings.
             services.PostConfigure<AppSettings>(opts =>
             {
                 opts.OpeningTime = new TimeOnly(9, 0);

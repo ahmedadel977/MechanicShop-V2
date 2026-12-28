@@ -8,6 +8,7 @@ using Asp.Versioning;
 using MechanicShop.Api.Infrastructure;
 using MechanicShop.Api.OpenApi.Transformers;
 using MechanicShop.Api.Services;
+using MechanicShop.Api.Telemetry;
 using MechanicShop.Application.Common.Interfaces;
 using MechanicShop.Infrastructure.Settings;
 using Microsoft.AspNetCore.Builder;
@@ -66,6 +67,8 @@ public static class DependencyInjection
 
     public static IServiceCollection AddAppOpenTelemetry(this IServiceCollection services)
     {
+        ApiProcessMetrics.Register();
+
         services.AddOpenTelemetry()
         .ConfigureResource(res => res.AddService("MechanicShop.Api"))
         .WithTracing(static tracing =>
@@ -77,7 +80,8 @@ public static class DependencyInjection
         }).
         WithMetrics(metrics =>
         {
-            metrics.AddAspNetCoreInstrumentation().
+            metrics.AddMeter(ApiProcessMetrics.MeterName)
+            .AddAspNetCoreInstrumentation().
             AddHttpClientInstrumentation();
 
             metrics.AddOtlpExporter();

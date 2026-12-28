@@ -5,10 +5,10 @@ using Microsoft.EntityFrameworkCore.Migrations;
 
 namespace MechanicShop.Infrastructure.Migrations
 {
-    /// <summary>ترحيل لإضافة الفروع ونطاق الوصول ورمز التزامن.</summary>
+    /// <summary>Migration that adds branches, access scope, and a concurrency token.</summary>
     public partial class AddBranchesAndWorkOrderRowVersion : Migration
     {
-        /// <summary>تطبيق التغييرات على قاعدة البيانات.</summary>
+        /// <summary>Apply the database changes.</summary>
         protected override void Up(MigrationBuilder migrationBuilder)
         {
             migrationBuilder.Sql("IF EXISTS (SELECT 1 FROM [WorkOrders]) THROW 51000, N'يجب إخلاء أوامر الشغل التجريبية بإعادة ضبط صريحة في Development أو Testing قبل تفعيل ملكية الفروع.', 1;");
@@ -121,7 +121,7 @@ namespace MechanicShop.Infrastructure.Migrations
                 onDelete: ReferentialAction.Cascade);
         }
 
-        /// <summary>التراجع عن تغييرات قاعدة البيانات.</summary>
+        /// <summary>Revert the database changes.</summary>
         protected override void Down(MigrationBuilder migrationBuilder)
         {
             migrationBuilder.DropColumn(
