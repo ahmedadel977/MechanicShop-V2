@@ -58,7 +58,7 @@ See [testing strategy](docs/testing-strategy.md) for the scenario and threshold 
 
 k6 on Windows exports OTLP/gRPC to `127.0.0.1:4317`. The existing OpenTelemetry Collector exposes those metrics on `9464` for the existing Prometheus scrape job. Grafana uses the provisioned Prometheus data source. This uses the existing Collector rather than the deprecated k6 Prometheus Remote Write output.
 
-Open Grafana at [http://localhost:3000](http://localhost:3000). Prometheus is at [http://localhost:9090](http://localhost:9090). See [results/README.md](results/README.md) for the comparison template and [results/performance-report.md](results/performance-report.md) for the completed local test report.
+Open Grafana at [http://localhost:3000](http://localhost:3000). Prometheus is at [http://localhost:9090](http://localhost:9090).
 
 ## Current limitations
 
@@ -66,6 +66,5 @@ Open Grafana at [http://localhost:3000](http://localhost:3000). Prometheus is at
 - The Redis exporter provides Redis server metrics.
 - SQL Server query or server-resource metrics are not currently exposed. The existing API health check verifies SQL connectivity but is not a SQL performance metric.
 - Container-level CPU and memory metrics require a container monitor. The privileged cAdvisor setup was blocked by automatic approval review because it mounts host and Docker resources; it was not started.
-- Completed local test findings are kept in [results/performance-report.md](results/performance-report.md), separate from README files.
 
 See [bottleneck analysis](docs/bottleneck-analysis.md) and [single points of failure](docs/single-points-of-failure.md) for investigation guidance and architecture limits.

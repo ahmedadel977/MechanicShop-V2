@@ -441,9 +441,7 @@ autom4te.cache/
 tarballs/
 test-results/
 performance-testing/results/*
-!performance-testing/results/README.md
 !performance-testing/results/.gitkeep
-!performance-testing/results/performance-report.md
 
 # content below from: https://github.com/github/gitignore/blob/main/Global/macOS.gitignore
 # General
